@@ -101,7 +101,9 @@ function recorder() {
   var box = el('div', 'row'), st = el('div', 'recst', '');
   var rb = el('button', 'b s', SV.mic + '<span>Record me</span>'); rb.type = 'button';
   var pb = el('button', 'b s', SV.play + '<span>Play me back</span>'); pb.type = 'button'; pb.hidden = true;
-  var mr = null, chunks = [], url = null, stream = null, me = null;
+  var mr = null, chunks = [], url = null, stream = null, me = null, blob = null, fn = '';
+  var db = el('button', 'b s', SV.dl + '<span>Download</span>'); db.type = 'button'; db.hidden = true;
+  var dn = el('p', 'recst dlnote', ''); dn.hidden = true;
   function stopAll() { try { if (mr && mr.state !== 'inactive') mr.stop(); } catch (e) {} }
   rb.onclick = function () {
     if (mr && mr.state === 'recording') { stopAll(); return; }
@@ -115,16 +117,22 @@ function recorder() {
       mr.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
       mr.onstop = function () {
         try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
-        try { if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(new Blob(chunks, { type: (mr && mr.mimeType) || 'audio/webm' })); pb.hidden = false; st.textContent = 'Saved on this device only. Tap Play me back.'; } catch (e) { st.textContent = 'Recording stopped.'; }
+        try { if (url) URL.revokeObjectURL(url); var mt = (mr && mr.mimeType) || (chunks[0] && chunks[0].type) || 'audio/webm';
+        blob = new Blob(chunks, { type: mt });
+        url = URL.createObjectURL(blob); pb.hidden = false; db.hidden = false; dn.hidden = true;
+        var aN = R ? R.n : 0, cN = R ? R.i + 1 : 1; fn = 'la-strada-a' + aN + '-card' + cN + '.' + extOf(mt);
+        keepRec(fn, blob);
+        st.textContent = 'Saved on this device only. Tap Play me back, or Download to keep the file.'; } catch (e) { st.textContent = 'Recording stopped.'; }
         rb.innerHTML = SV.mic + '<span>Record again</span>';
       };
       mr.start(); rb.innerHTML = SV.stop + '<span>Stop</span>'; st.textContent = 'Recording... say it now.';
       setTimeout(function () { if (mr && mr.state === 'recording') stopAll(); }, 30000);
     }).catch(function () { st.textContent = 'The microphone is off. That is OK: say it out loud to yourself.'; });
   };
+  db.onclick = function () { if (!blob) return; tone('tap'); saveFile(blob, fn, dn); };
   pb.onclick = function () { if (!url) return; stopClip(); try { if (me) me.pause(); me = new Audio(url); me.play().catch(function () {}); } catch (e) {} };
-  box.appendChild(rb); box.appendChild(pb);
-  var wrap = el('div'); wrap.appendChild(box); wrap.appendChild(st);
+  box.appendChild(rb); box.appendChild(pb); box.appendChild(db);
+  var wrap = el('div'); wrap.appendChild(box); wrap.appendChild(st); wrap.appendChild(dn);
   wrap._busy = function () { return !!(mr && mr.state === 'recording') || !!url; };
   wrap._stop = stopAll;
   return wrap;
@@ -225,8 +233,8 @@ function tabella() {
 
 /* ---------- routing: ?a=1 ... ?a=8 opens one activity on its own ---------- */
 function go(n, extra) {
-  try { history.replaceState(null, '', n ? '?a=' + n : (extra === 'video' ? '?v=1' : '?home=1')); } catch (e) {}
-  if (n) actIntro(n); else if (extra === 'video') videoclip(); else hub();
+  try { history.replaceState(null, '', n ? '?a=' + n : (extra === 'video' ? '?v=1' : extra === 'done' ? '?done=1' : '?home=1')); } catch (e) {}
+  if (n) actIntro(n); else if (extra === 'video') videoclip(); else if (extra === 'done') doneScreen(); else hub();
 }
 
 /* ---------- 0 · directions ---------- */
@@ -270,6 +278,8 @@ function hub() {
   var vb = el('button', 'b' + (all ? '' : ' s'), SV.play + '<span>' + (all ? 'Il tuo videoclip: your music video' : 'Il tuo videoclip opens when all 12 photos are developed') + '</span>');
   vb.type = 'button'; vb.disabled = !all; vb.onclick = function () { go(null, 'video'); };
   v.appendChild(vb);
+  var fb2 = el('button', 'b' + (allDone() ? '' : ' s'), allDone() ? 'Ho finito! · My completion card' : 'Ho finito! · ' + (function () { var k = 0; for (var n = 1; n <= 8; n++) if (S.done[n]) k++; return k + ' of 8 finished'; })());
+  fb2.type = 'button'; fb2.onclick = function () { go(null, 'done'); }; v.appendChild(fb2);
   var dbtn = el('button', 'b s', 'Directions'); dbtn.type = 'button'; dbtn.onclick = directions; v.appendChild(dbtn);
   w.appendChild(v);
 }
@@ -739,6 +749,151 @@ BUILD[7] = function () {
 };
 BUILD[8] = function () { return A8.map(function (x) { return { t: 'write', id: '8' + x[0], frame: x[0], end: x[1], scene: x[2], enS: x[3], chips: x[4] }; }).concat([{ t: 'speak', id: '8s', scene: 's12' }]); };
 
+/* ---------- saving files on this device (download, or iPhone share / new tab). Nothing is uploaded ---------- */
+SV.dl = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function extOf(mt) {
+  mt = String(mt || '').toLowerCase();
+  if (mt.indexOf('webm') !== -1) return 'webm';
+  if (mt.indexOf('ogg') !== -1) return 'ogg';
+  if (mt.indexOf('mp4') !== -1 || mt.indexOf('m4a') !== -1 || mt.indexOf('aac') !== -1) return mt.indexOf('video') === 0 ? 'mp4' : 'm4a';
+  if (mt.indexOf('mpeg') !== -1 || mt.indexOf('mp3') !== -1) return 'mp3';
+  if (mt.indexOf('wav') !== -1) return 'wav';
+  return 'webm';
+}
+var IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+var SESS = {}; /* this session's recordings, in memory only */
+function keepRec(fn, blob) { SESS[fn] = blob; }
+function note(elm, txt) { if (!elm) return; elm.hidden = false; elm.textContent = txt; }
+function saveFile(blob, filename, noteEl) {
+  var url = URL.createObjectURL(blob), isImg = /^image\//.test(blob.type);
+  function anchor() { var a = D.createElement('a'); a.href = url; a.download = filename; a.rel = 'noopener'; a.style.display = 'none'; D.body.appendChild(a); a.click(); setTimeout(function () { a.remove(); }, 1000); }
+  function newTab() {
+    var w = null; try { w = W.open(url, '_blank'); } catch (e) {}
+    if (!w) { try { location.href = url; } catch (e) {} }
+    note(noteEl, isImg ? 'Your card opened in a new tab. Touch and hold the picture, then tap Save Image (or Save to Files).'
+      : 'Your recording opened in a new tab. Tap the Share button, then Save to Files.');
+  }
+  function share() {
+    var f = null; try { f = new File([blob], filename, { type: blob.type }); } catch (e) {}
+    if (f && navigator.share && navigator.canShare) { var ok = false; try { ok = navigator.canShare({ files: [f] }); } catch (e) {} if (ok) { navigator.share({ files: [f], title: filename }).catch(function () {}); return; } }
+    newTab();
+  }
+  if (IS_IOS) share();
+  else { try { anchor(); note(noteEl, 'Saved to your Downloads folder as ' + filename + '.'); } catch (e) { newTab(); } }
+  setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 120000);
+}
+
+/* ---------- Ho finito!: completion card ---------- */
+function allDone() { for (var n = 1; n <= 8; n++) if (!S.done[n]) return false; return true; }
+function todayStr() { try { return new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }); } catch (e) { var d = new Date(); return (d.getMonth() + 1) + '/' + d.getDate() + '/' + d.getFullYear(); } }
+function todayKey() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+/* verification code from the completion data on this device and the date */
+function verifyCode() {
+  var parts = ['LSF'];
+  for (var n = 1; n <= 8; n++) parts.push(n + '=' + (S.done[n] || 0) + '/' + (S.imb[n] ? 1 : 0));
+  parts.push('ph=' + Object.keys(SCENES).sort().map(function (k) { return S.ph[k] ? 1 : 0; }).join(''));
+  parts.push(todayKey());
+  var str = parts.join('|'), h1 = 0x811c9dc5, h2 = 0x5bd1e995;
+  for (var i = 0; i < str.length; i++) { h1 ^= str.charCodeAt(i); h1 = Math.imul(h1, 0x01000193) >>> 0; h2 = (Math.imul(h2 ^ str.charCodeAt(i), 0x85ebca6b) + i) >>> 0; }
+  var A = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ', out = '';
+  for (var j = 0; j < 4; j++) out += A[(h1 >>> (j * 5)) & 31];
+  out += '-';
+  for (var k = 0; k < 4; k++) out += A[(h2 >>> (k * 5)) & 31];
+  return out;
+}
+function loadImg(src) { return new Promise(function (res) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { res(null); }; im.src = src; }); }
+function rr(x, a, b, w, h, r) { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
+function drawCard(name) {
+  var ready = D.fonts && D.fonts.load ? Promise.all([D.fonts.load('800 64px "Bricolage Grotesque"'), D.fonts.load('700 36px Manrope'), D.fonts.load('800 36px Manrope')]).catch(function () {}) : Promise.resolve();
+  return Promise.all([ready, loadImg('img/s01.webp'), loadImg('img/boh.webp')]).then(function (r) {
+    var cv = D.createElement('canvas'); cv.width = 1200; cv.height = 900; var x = cv.getContext('2d');
+    var BR = '#3B2416', SOFT = '#6B4A34';
+    x.fillStyle = '#F7F4EE'; x.fillRect(0, 0, 1200, 900);
+    x.fillStyle = '#2A1A10'; x.fillRect(0, 0, 1200, 150);
+    x.fillStyle = '#F7F4EE'; for (var i = 0; i < 24; i++) { rr(x, 14 + i * 50, 10, 28, 16, 4); x.fill(); rr(x, 14 + i * 50, 124, 28, 16, 4); x.fill(); }
+    if (r[1]) { x.save(); rr(x, 36, 34, 146, 82, 10); x.clip(); x.drawImage(r[1], 36, 34, 146, 82); x.restore(); }
+    x.fillStyle = '#F7F4EE'; x.font = '800 60px "Bricolage Grotesque", system-ui, sans-serif'; x.textBaseline = 'middle';
+    x.fillText('La Strada del Futuro', 210, 76);
+    x.strokeStyle = '#DAD7D0'; x.lineWidth = 4; rr(x, 24, 174, 1152, 700, 28); x.stroke();
+    x.fillStyle = SOFT; x.font = '800 24px Manrope, system-ui, sans-serif'; x.fillText('ITALIANO 3  ·  UNITÀ 3  ·  IL FUTURO  ·  HO FINITO!', 64, 214);
+    x.fillStyle = BR; x.font = '700 30px Manrope, system-ui, sans-serif'; x.fillText('Name:', 64, 272);
+    x.font = '800 44px "Bricolage Grotesque", system-ui, sans-serif';
+    var nm = name || '', maxW = 760; while (nm.length > 1 && x.measureText(nm).width > maxW) nm = nm.slice(0, -1);
+    x.fillText(nm, 170, 270);
+    x.strokeStyle = BR; x.lineWidth = 3; x.beginPath(); x.moveTo(166, 298); x.lineTo(960, 298); x.stroke();
+    for (var n = 1; n <= 8; n++) {
+      var col = n <= 4 ? 0 : 1, row = (n - 1) % 4, cx = 70 + col * 560, cy = 350 + row * 92;
+      x.fillStyle = '#FFFFFF'; rr(x, cx, cy, 520, 74, 18); x.fill(); x.strokeStyle = '#DAD7D0'; x.lineWidth = 2; rr(x, cx, cy, 520, 74, 18); x.stroke();
+      var done = !!S.done[n];
+      x.beginPath(); x.arc(cx + 40, cy + 37, 24, 0, Math.PI * 2); x.fillStyle = done ? '#1F7A3A' : '#E8E3D8'; x.fill();
+      if (done) { x.strokeStyle = '#FFFFFF'; x.lineWidth = 6; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath(); x.moveTo(cx + 29, cy + 38); x.lineTo(cx + 37, cy + 47); x.lineTo(cx + 52, cy + 27); x.stroke(); }
+      x.fillStyle = BR; x.font = '800 30px Manrope, system-ui, sans-serif'; x.fillText(n + ' · ' + ACTS[n].it, cx + 80, cy + 38);
+    }
+    x.fillStyle = BR; x.font = '700 28px Manrope, system-ui, sans-serif';
+    x.fillText('Date: ' + todayStr(), 70, 770);
+    x.fillText('Code: ' + verifyCode(), 70, 816);
+    if (r[2]) x.drawImage(r[2], 1040, 740, 110, 110);
+    return cv;
+  });
+}
+function doneScreen() {
+  var w = screen('Ho finito!');
+  var c = el('section', 'card fin done');
+  c.appendChild(el('p', 'kick', 'Ho finito! · My completion card'));
+  var acts = el('div', 'acts'); acts.style.justifyContent = 'center';
+  if (!allDone()) {
+    var miss = []; for (var n = 1; n <= 8; n++) if (!S.done[n]) miss.push(n);
+    c.appendChild(el('h1', 'ask', 'Almost there!'));
+    c.appendChild(el('p', 'lede', 'Finish ' + (miss.length === 1 ? 'this activity' : 'these ' + miss.length + ' activities') + ' to make your Ho finito! card:'));
+    var ul = el('ul', 'missl');
+    miss.forEach(function (n) { var li = el('li'); var b = el('button', 'b', 'Activity ' + n + ' · ' + esc(ACTS[n].it)); b.type = 'button'; b.onclick = function () { go(n); }; li.appendChild(b); ul.appendChild(li); });
+    c.appendChild(ul);
+    var done = []; for (var m = 1; m <= 8; m++) if (S.done[m]) done.push(m + ' · ' + ACTS[m].it);
+    if (done.length) c.appendChild(el('p', 'small', 'Already finished: ' + esc(done.join(', '))));
+  } else {
+    c.appendChild(el('h1', 'ask', 'Ho finito! You finished all 8 activities.'));
+    c.appendChild(el('p', 'lede', 'Type your name, make your card, and download it.'));
+    var lab = el('label', 'namel', 'Your name'); lab.setAttribute('for', 'nm'); c.appendChild(lab);
+    var inp = el('input', 'inp namein'); inp.id = 'nm'; inp.type = 'text'; inp.maxLength = 40; inp.value = '';
+    ['autocomplete', 'autocorrect'].forEach(function (a) { inp.setAttribute(a, 'off'); }); inp.setAttribute('autocapitalize', 'words'); inp.setAttribute('spellcheck', 'false');
+    c.appendChild(inp);
+    var mk = el('button', 'b', 'Make my card'); mk.type = 'button';
+    var row = el('div', 'acts'); row.style.justifyContent = 'center'; row.appendChild(mk); c.appendChild(row);
+    var prev = el('div', 'cardprev'); prev.hidden = true; c.appendChild(prev);
+    c.appendChild(el('p', 'lede dir1', 'Download this card and turn it in on Google Classroom. Attach your recordings too if your teacher asks.'));
+    var dl = el('button', 'b', SV.dl + '<span>Download my card</span>'); dl.type = 'button'; dl.hidden = true;
+    var nt = el('p', 'recst', ''); nt.hidden = true;
+    var png = null;
+    function make() {
+      var nm = inp.value.trim();
+      if (!nm) { note(nt, 'Type your name first.'); inp.focus(); return; }
+      mk.disabled = true;
+      drawCard(nm).then(function (cv) {
+        cv.toBlob(function (b) {
+          mk.disabled = false;
+          if (!b) { note(nt, 'The card could not be made on this device. Take a screenshot of this page instead.'); return; }
+          png = b; prev.innerHTML = ''; var im = el('img'); im.src = cv.toDataURL('image/png'); im.alt = 'Your Ho finito! card for ' + nm; prev.appendChild(im); prev.hidden = false;
+          dl.hidden = false; nt.hidden = true; tone('done');
+        }, 'image/png');
+      });
+    }
+    mk.onclick = make;
+    inp.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); make(); } };
+    dl.onclick = function () { if (png) { tone('tap'); saveFile(png, 'la-strada-ho-finito.png', nt); } };
+    acts.appendChild(dl);
+    var keys = Object.keys(SESS);
+    if (keys.length) {
+      var da = el('button', 'b s', SV.dl + '<span>Download all my recordings (' + keys.length + ')</span>'); da.type = 'button';
+      da.onclick = function () { keys.forEach(function (fn, i) { setTimeout(function () { saveFile(SESS[fn], fn, nt); }, i * 700); }); };
+      acts.appendChild(da);
+      c.appendChild(el('p', 'small', 'Recordings from this visit only. Recordings from earlier visits are not kept.'));
+    }
+    c.appendChild(nt);
+  }
+  var hb = el('button', 'b s', 'Back to activities'); hb.type = 'button'; hb.onclick = function () { go(null, 'hub'); }; acts.appendChild(hb);
+  c.appendChild(acts); w.appendChild(c);
+}
+
 /* ---------- finish: mastery, photos, Boh Cashi ---------- */
 function finish() {
   var n = R.n, a = ACTS[n], before = level(n);
@@ -763,6 +918,7 @@ function finish() {
   if (n < 8) { var nb = el('button', 'b', 'Next: ' + esc(ACTS[n + 1].it)); nb.type = 'button'; nb.onclick = function () { go(n + 1); }; acts.appendChild(nb); }
   var ab = el('button', 'b s', 'Play again'); ab.type = 'button'; ab.onclick = function () { run(n); }; acts.appendChild(ab);
   var hb = el('button', 'b s', 'Il rullino'); hb.type = 'button'; hb.onclick = function () { go(null, 'hub'); }; acts.appendChild(hb);
+  if (allDone()) { var fd = el('button', 'b', 'Ho finito! · Make my completion card'); fd.type = 'button'; fd.onclick = function () { go(null, 'done'); }; acts.appendChild(fd); }
   c.appendChild(acts); w.appendChild(c);
 }
 
@@ -801,6 +957,7 @@ var q = {}; (location.search || '').replace(/^\?/, '').split('&').forEach(functi
 var an = parseInt(q.a, 10);
 if (an >= 1 && an <= 8) actIntro(an);
 else if (q.v === '1' && Object.keys(SCENES).every(function (k) { return S.ph[k]; })) videoclip();
+else if (q.done === '1') doneScreen();
 else if (q.home === '1') hub();
 else directions();
 W.__LS = { S: function () { return S; }, R: function () { return R; }, check: check, norm: norm };
