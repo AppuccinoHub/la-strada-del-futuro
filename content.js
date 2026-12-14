@@ -1,5 +1,5 @@
 /* La Strada del Futuro · content. Italiano 3 · Unità 3 (il futuro).
-   Song, lyrics and activities (c) 2026 Assunta Scotto. All rights reserved. */
+   Song, lyrics and activities (c) 2026 Asu Sco. All rights reserved. */
 var SCENES = {
   s01: 'A coast road by the sea at sunset, on the Amalfi Coast.',
   s02: 'Two friends talk and sing at a café table.',

@@ -30,4 +30,4 @@ This only works on the same domain as Boh: both sites are served from appuccinoh
 ## Adding the tile to Boh
 boh-tile-snippet.txt has a script block (`boh-song-tile-lastrada-v1`) that adds a bonus tile on the Italiano 3 Unità 3 path. It is NOT added to Boh; paste it into italiano3/index.html only if you want the tile.
 
-Song, lyrics, artwork and activities © 2026 Assunta Scotto. All rights reserved.
+Song, lyrics, artwork and activities © 2026 Asu Sco. All rights reserved.

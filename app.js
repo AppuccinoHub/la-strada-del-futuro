@@ -1,5 +1,5 @@
 /* La Strada del Futuro · the activity engine. Italiano 3 · Unità 3 (il futuro).
-   (c) 2026 Assunta Scotto. All rights reserved. No logins, no names, nothing uploaded: progress stays in this browser. */
+   (c) 2026 Asu Sco. All rights reserved. No logins, no names, nothing uploaded: progress stays in this browser. */
 (function () {
 'use strict';
 var W = window, D = document;
