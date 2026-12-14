@@ -1,0 +1,6 @@
+<!-- Paste this block into italiano3/index.html, just before </body>. Remove it to remove the tile. -->
+<script>/* boh-song-tile-lastrada-v1 (Created by Assunta Scotto, December 13, 2026): on the Il futuro unit path only (Italiano 3 · Unità 3), a bonus tile to the song unit La Strada del Futuro. Remove this block to remove the tile. */(function(){try{
+function add(){var lp=document.querySelector('section.lp');if(!lp)return;var on=(typeof BT_UNIT!=='undefined'&&BT_UNIT==='futuro');var t=lp.querySelector('.song-tile-lsf');
+if(!on){if(t)t.remove();return}if(t)return;var a=document.createElement('a');a.className='lp-prova is-open song-tile-lsf';a.href='https://appuccinohub.github.io/la-strada-del-futuro/';a.style.marginTop='10px';a.style.textDecoration='none';a.style.borderColor='var(--accent-strong,#E8338C)';
+a.innerHTML='<b>Bonus · La Strada del Futuro · the song</b><small style="display:block;font-weight:600">Listen · build · type · speak the futuro · earns Boh Cashi</small>';lp.appendChild(a)}
+add();setInterval(add,900)}catch(e){}})();</script>
