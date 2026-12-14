@@ -78,7 +78,8 @@ function playClip(id, rate, btn, done) {
   AU.onended = function () { setOn(false); var d = auDone; auDone = null; if (d) d(); };
   setOn(true);
   var p; try { p = AU.play(); } catch (e) { p = null; }
-  if (p && p.catch) p.catch(function () { setOn(false); var n = $('.nudge'); if (n) n.hidden = false; });
+  if (p && p.catch) p.catch(function () { setOn(false); var n = $('.nudge'); if (n) n.hidden = false; var d = auDone; auDone = null; if (d) d(); });
+  AU.onerror = function () { var d = auDone; auDone = null; if (d) d(); };
   AU.addEventListener('playing', function f() { AU.removeEventListener('playing', f); try { AU.playbackRate = rate; } catch (e) {} });
 }
 /* Play / Slower / No sound? buttons for one clip */
@@ -104,6 +105,8 @@ function recorder() {
   function stopAll() { try { if (mr && mr.state !== 'inactive') mr.stop(); } catch (e) {} }
   rb.onclick = function () {
     if (mr && mr.state === 'recording') { stopAll(); return; }
+    /* Chi parla?: if the student records, keep the card until they tap Next */
+    if (CUR && R && R.items[R.i] && R.items[R.i].t === 'who' && !CUR.moved && !$('.acts button', CUR.k.parentNode)) { clearTimers(); nextBtn(CUR.k, 'Next'); }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !W.MediaRecorder) { st.textContent = 'This device cannot record here. Say it out loud to yourself instead.'; return; }
     stopClip();
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (sm) {
@@ -316,15 +319,31 @@ function showItem() {
   var k = el('div', 'work');
   k.appendChild(el('p', 'count', 'Card ' + (R.i + 1) + ' of ' + R.items.length + ' · ' + esc(a.it)));
   cols.appendChild(k); c.appendChild(cols); w.appendChild(c);
+  CUR = { k: k, moved: false };
   RENDER[it.t](it, k);
 }
-function nextItem(ms) { later(function () { R.i++; showItem(); }, ms == null ? 1300 : ms); }
+var CUR = null;
+function nextItem(ms) { var c = CUR; later(function () { if (c && c.moved) return; if (c) c.moved = true; R.i++; showItem(); }, ms == null ? 1050 : ms); }
+/* play the correct line back (echo), then go on right after it ends; if audio cannot play, go on after 1.2 s */
+function echoThenNext(bar, holdIf) {
+  var c = CUR, fin = false, started = false;
+  var t0 = Date.now();
+  function go(failed) { if (fin || c !== CUR) return; fin = true; if (holdIf && holdIf()) { nextBtn(c.k, 'Next'); return; } nextItem(failed ? Math.max(300, 1200 - (Date.now() - t0)) : 300); }
+  later(function () {
+    if (c !== CUR) return;
+    bar._play(function () { go(!started && AU.paused); });
+    var onp = function () { started = true; AU.removeEventListener('playing', onp); };
+    AU.addEventListener('playing', onp);
+    later(function () { if (!started) go(); }, 1200);
+    later(function () { go(); }, 20000);
+  }, 450);
+}
 function again(it) { var id = it.id; if (!R.back[id]) { R.back[id] = 1; var c = Object.assign({}, it, { again: true }); R.items.push(c); } }
 var OKW = ['Perfetto!', 'Sì!', 'Esatto!', 'Fantastico!', 'Ottimo!'];
 function okFb(fb, msg) { tone('ok'); fb.className = 'fb ok'; fb.innerHTML = '<b>' + pick(OKW) + '</b> ' + (msg || ''); }
 function alFb(fb, msg) { tone('soft'); fb.className = 'fb al'; fb.innerHTML = '<b>Quasi!</b> ' + msg; }
 function ntFb(fb, msg) { fb.className = 'fb nt'; fb.innerHTML = msg; }
-function nextBtn(k, label) { var a = $('.acts', k) || k.appendChild(el('div', 'acts')); a.innerHTML = ''; var b = el('button', 'b', label || 'Next'); b.type = 'button'; b.onclick = function () { clearTimers(); stopClip(); R.i++; showItem(); }; a.appendChild(b); b.focus(); return b; }
+function nextBtn(k, label) { var a = $('.acts', k) || k.appendChild(el('div', 'acts')); a.innerHTML = ''; var b = el('button', 'b', label || 'Next'); b.type = 'button'; b.onclick = function () { if (CUR && CUR.moved) return; if (CUR) CUR.moved = true; clearTimers(); stopClip(); R.i++; showItem(); }; a.appendChild(b); b.focus(); return b; }
 function hintBtn(acts, fn) { var h = el('button', 'b s', SV.hint + '<span>Hint</span>'); h.type = 'button'; h.onclick = fn; acts.appendChild(h); return h; }
 function endOf(word) { if (/anno$/.test(word)) return 'anno'; if (/emo$/.test(word)) return 'emo'; if (/ete$/.test(word)) return 'ete'; if (/ai$/.test(word)) return 'ai'; if (/ò$/.test(word)) return 'ò'; if (/à$/.test(word)) return 'à'; return ''; }
 function boldEnd(word) { var e = endOf(word); return e ? esc(word.slice(0, -e.length)) + '<b>' + esc(e) + '</b>' : esc(word); }
@@ -359,7 +378,7 @@ function typedCheck(it, k, inp, answers, modelHtml, why, onRight) {
     inp.disabled = true;
     okFb(fb, (res.r === 'accent' ? 'Add the accent: <b>' + esc(res.a) + '</b>. ' : '') + (modelHtml || ''));
     $('.acts', k).innerHTML = '';
-    if (onRight) onRight(); else nextItem(res.r === 'accent' ? 2400 : 1300);
+    if (onRight) onRight(); else nextItem(res.r === 'accent' ? 1200 : 1050);
     return;
   }
   it._tries = (it._tries || 0) + 1;
@@ -386,7 +405,7 @@ RENDER.order = function (it, k) {
       if (e === ENDS[got]) {
         b.classList.add('ok'); b.disabled = true; var s = slots.children[got]; s.textContent = '-' + e; s.classList.add('f'); got++; fb.className = 'fb'; fb.innerHTML = ''; hb.innerHTML = '';
         opts.querySelectorAll('.opt').forEach(function (o) { o.classList.remove('pick'); });
-        if (got === 6) { okFb(fb, '-ò, -ai, -à, -emo, -ete, -anno: io, tu, lui / lei, noi, voi, loro.'); $('.acts', k).innerHTML = ''; nextItem(1800); }
+        if (got === 6) { okFb(fb, '-ò, -ai, -à, -emo, -ete, -anno: io, tu, lui / lei, noi, voi, loro.'); $('.acts', k).innerHTML = ''; nextItem(1200); }
       } else { alFb(fb, 'Next comes <b>-' + ENDS[got] + '</b>, for ' + END_WHO[ENDS[got]] + '. The song goes io, tu, lui / lei, noi, voi, loro.'); }
     };
     opts.appendChild(b);
@@ -415,8 +434,7 @@ RENDER.catchEnd = function (it, k) {
         line.hidden = false; line.innerHTML = glossLine(L[0], L[1], [it.verb]);
         okFb(fb, boldEnd(it.verb) + ': -' + esc(it.end) + ' is for ' + END_WHO[it.end] + '. Now sing it with the song.');
         $('.acts', k).innerHTML = '';
-        later(function () { bar._play(function () { nextItem(1200); }); }, 900);
-        nextBtn(k, 'Next');
+        echoThenNext(bar);
       } else {
         b.classList.add('dim'); it._miss = 1;
         alFb(fb, 'Listen to the very end of the verb. -' + esc(e) + ' is for ' + END_WHO[e] + '. Play it again.');
@@ -454,8 +472,7 @@ RENDER.who = function (it, k) {
         var ec = el('div', 'echo'); ec.appendChild(el('p', '', 'Now repeat it out loud with the song.'));
         var rec = recorder(); ec.appendChild(rec); k.insertBefore(ec, $('.acts', k));
         $('.acts', k).innerHTML = '';
-        later(function () { bar._play(function () { later(function () { if (!rec._busy()) { R.i++; showItem(); } }, 3500); }); }, 900);
-        nextBtn(k, 'Next');
+        echoThenNext(bar, function () { return rec._busy(); });
       } else {
         b.classList.add('dim');
         alFb(fb, (SUBJ[x].it || x) + ' would end in -' + esc(SUBJ[x].end) + '. Listen to the end of the verb again.');
@@ -542,7 +559,7 @@ RENDER.gap = function (it, k) {
   var hc = 0, e = endOf(it.ans);
   hintBtn(acts, function () { hc++; hb.innerHTML = hc === 1 ? 'Who is it? ' + esc(parts[0].trim() || parts[1].trim()) + ' → the ending -' + esc(e) + '.' : 'It starts <b>' + esc(it.ans.slice(0, it.ans.length - e.length)) + '</b>...'; });
   k.appendChild(el('div', 'gloss'));
-  function chk() { typedCheck(it, k, ty._inp, [it.ans], glossLine(L[0], L[1], [it.ans]), END_WHO[e] + ' → -' + e + ': ' + it.ans + '.', function () { later(function () { bar._play(function () { nextItem(700); }); }, 500); nextBtn(k); }); }
+  function chk() { typedCheck(it, k, ty._inp, [it.ans], glossLine(L[0], L[1], [it.ans]), END_WHO[e] + ' → -' + e + ': ' + it.ans + '.', function () { echoThenNext(bar); }); }
   later(function () { bar._play(); ty._inp.focus(); }, 450);
 };
 
@@ -590,8 +607,9 @@ RENDER.tiles = function (it, k) {
   cb.onclick = function () {
     var cur = Array.prototype.map.call(ans.children, function (t) { return t._x; });
     if (!cur.length) { ntFb(fb, 'Tap the tiles to build the sentence. Stuck? Tap Hint.'); return; }
+    if (done) return;
     var good = norm(cur.join(' ')) === norm(it.tiles.join(' '));
-    if (good) { done = true; okFb(fb, esc(it.tiles.join(' ')) + ' ' + esc(it.why)); acts.innerHTML = ''; nextItem(1800); return; }
+    if (good) { done = true; okFb(fb, esc(it.tiles.join(' ')) + ' ' + esc(it.why)); acts.innerHTML = ''; nextItem(1200); return; }
     it._tries = (it._tries || 0) + 1;
     if (it._tries === 1) { alFb(fb, esc(it.why) + ' Check the verb and the order, then try again.'); return; }
     done = true; alFb(fb, 'It is: <b>' + esc(it.tiles.join(' ')) + '</b> ' + esc(it.why) + ' This card comes back later.'); again(it); nextBtn(k);
@@ -640,7 +658,7 @@ RENDER.fix = function (it, k) {
     ty._inp.focus();
     function chk() {
       var fixed = it.words.slice(); fixed[it.bad] = it.fix;
-      typedCheck(it, k, ty._inp, [it.fix], esc(fixed.join(' ')) + ' ' + esc(it.why), it.why, function () { $('.bub', bo).textContent = it.boh; nextItem(2200); });
+      typedCheck(it, k, ty._inp, [it.fix], esc(fixed.join(' ')) + ' ' + esc(it.why), it.why, function () { $('.bub', bo).textContent = it.boh; nextItem(1200); });
     }
   }
 };
@@ -678,7 +696,7 @@ RENDER.write = function (it, k) {
     if (other) { alFb(fbx, 'With ' + END_WHO[want] + ' the futuro ends in -' + want + ': ' + esc(other.replace(/(ò|ai|à|emo|ete|anno)$/, want)) + '.'); return; }
     alFb(fbx, 'Use a verb in the futuro, ending in -' + want + ': parler' + want + ', partir' + want + ', far' + want + '. Tap Hint for help.');
   }
-  function done(v) { R.mine.push(v); ty._inp.disabled = true; acts.innerHTML = ''; nextItem(1800); }
+  function done(v) { R.mine.push(v); ty._inp.disabled = true; acts.innerHTML = ''; nextItem(1200); }
 };
 
 /* Activity 8 · say it: record and play back on this device */
